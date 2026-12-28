@@ -1,0 +1,1067 @@
+{
+  "id": "wf1SshCompromise",
+  "name": "WF1 - SSH password guessing and account compromise",
+  "nodes": [
+    {
+      "id": "b8b4bab3-eb30-584c-a3f8-80322cebb6c5",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        -260
+      ],
+      "parameters": {
+        "content": "## WF1 - SSH password guessing and account compromise\nATT&CK: T1110.001 Password Guessing (Credential Access), T1078 Valid Accounts (Initial Access)\n\nWazuh rules 100100 (guessing) and 100101 (guessing followed by a successful login).",
+        "width": 760,
+        "height": 170,
+        "color": 4
+      }
+    },
+    {
+      "id": "3cfa7bae-94b4-51f8-87ec-dd996518c466",
+      "name": "Wazuh alert",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wazuh-ssh",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-wazuh-webhook",
+          "name": "Wazuh webhook token"
+        }
+      },
+      "webhookId": "21bbea0d-3a38-5aae-8f50-df3b74e8be8d"
+    },
+    {
+      "id": "70e7800c-21b5-5f3d-b818-96f6a95a669c",
+      "name": "Read alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Keep only the fields the workflow needs from the Wazuh alert\nconst a = $input.first().json.body;\nconst ip = a.data?.srcip;\nconst user = a.data?.dstuser || a.data?.srcuser || 'unknown';\nif (!/^\\d{1,3}(\\.\\d{1,3}){3}$/.test(ip || '')) throw new Error('The alert has no source IPv4 address');\n// The user name comes from the attacker: accept only what a Linux account can be\nconst safeUser = /^[a-z_][a-z0-9_-]{0,31}$/.test(user) ? user : 'unknown';\nreturn [{ json: {\n  alertId: String(a.id), ruleId: String(a.rule.id), rule: a.rule.description, level: a.rule.level,\n  techniques: a.rule.mitre?.id || [], ip, user: safeUser,\n  agentId: a.agent.id, agent: a.agent.name, time: a.timestamp, log: String(a.full_log || '').slice(0, 500),\n} }];\n"
+      }
+    },
+    {
+      "id": "979662fa-5574-5f19-8593-e5e74ca11ea2",
+      "name": "Login succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        140,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4cf25a87-5d8b-546e-b0ae-a5ce38b49bf9",
+              "leftValue": "={{ $json.ruleId }}",
+              "rightValue": "100101",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "notes": "Exclusive Choice",
+      "notesInFlow": true
+    },
+    {
+      "id": "49849f8b-a4e3-5d2f-9914-4e76c04857d6",
+      "name": "Record TheHive alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://thehive:9000/thehive/api/v1/alert",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify((d => ({ type: 'wazuh', source: 'wazuh', sourceRef: d.alertId, title: 'SSH password guessing from ' + d.ip + ' on ' + d.agent, description: d.rule + '\\n\\nNo successful login was seen, so no response is needed.\\n\\n`' + d.log + '`', severity: 2, tlp: 2, pap: 2, tags: ['wazuh', 'wf1', 'ip:' + d.ip, ...d.techniques], observables: [{ dataType: 'ip', data: d.ip, message: 'Source of the attempts' }] }))($('Read alert').first().json)) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      },
+      "notes": "Guessing only: tracked, no response",
+      "notesInFlow": true
+    },
+    {
+      "id": "1e3e3b39-a374-574e-965f-4a2e0ac54de4",
+      "name": "Create case",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://thehive:9000/thehive/api/v1/case",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify((d => ({ title: 'Compromised account ' + d.user + ' on ' + d.agent + ' (SSH password guessing)', description: '## Detection\\n- **Rule:** ' + d.ruleId + ' - ' + d.rule + '\\n- **Host:** ' + d.agent + ' (agent ' + d.agentId + ')\\n- **Account:** ' + d.user + '\\n- **Source IP:** ' + d.ip + '\\n- **Time:** ' + d.time + '\\n- **ATT&CK:** ' + d.techniques.join(', ') + '\\n\\n`' + d.log + '`', severity: 3, tlp: 2, pap: 2, tags: ['wazuh', 'wf1', 'ip:' + d.ip, ...d.techniques] }))($('Read alert').first().json)) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "6e030afe-4936-591e-a292-ba262f6e0618",
+      "name": "Add source IP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/observable",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ dataType: 'ip', data: $('Read alert').first().json.ip, message: 'Source of the password guessing', ioc: true, tags: ['wf1'] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "e45dc84a-f2d4-5d47-92b1-c768d493d3c1",
+      "name": "List analyzers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        -100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://cortex:9001/cortex/api/analyzer?range=all",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": false
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "notes": "Parallel Split",
+      "notesInFlow": true,
+      "executeOnce": true
+    },
+    {
+      "id": "b66910d2-b112-55de-939d-ffc9349df6a4",
+      "name": "Start OTX",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1060,
+        -240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://cortex:9001/cortex/api/analyzer/{{ $('List analyzers').all().find(i => i.json.name.startsWith('OTXQuery_')).json.id }}/run",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ dataType: 'ip', data: $('Read alert').first().json.ip, tlp: 2, pap: 2 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "57abbeef-8d3d-55a3-8681-6135362ac576",
+      "name": "OTX report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        -240
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://cortex:9001/cortex/api/job/{{ $json.id }}/waitreport?atMost=3minutes",
+        "options": {
+          "timeout": 200000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5ee1009c-2fb4-5784-a0cd-5d3c976bf92c",
+      "name": "Start VirusTotal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1060,
+        40
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://cortex:9001/cortex/api/analyzer/{{ $('List analyzers').all().find(i => i.json.name.startsWith('VirusTotal_GetReport_')).json.id }}/run",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ dataType: 'ip', data: $('Read alert').first().json.ip, tlp: 2, pap: 2 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f6f82e84-54d4-50cd-a7ef-3ec3dc6a9968",
+      "name": "VirusTotal report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        40
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://cortex:9001/cortex/api/job/{{ $json.id }}/waitreport?atMost=3minutes",
+        "options": {
+          "timeout": 200000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "465b7d67-afe5-5721-a12a-b912776e7fa5",
+      "name": "Both reports ready",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1520,
+        -100
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {
+          "includeUnpaired": true
+        }
+      },
+      "notes": "Synchronization",
+      "notesInFlow": true
+    },
+    {
+      "id": "9d5f2a06-a00b-54b7-b986-54f9cdd1d9ba",
+      "name": "Assess risk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Turn the two Cortex reports into one short, readable assessment.\n// A failed source is reported as such and never blocks the response.\nconst rank = { info: 0, safe: 0, suspicious: 1, malicious: 2 };\nfunction read(source, node) {\n  const job = $(node).first().json;\n  if (job.status !== 'Success') return { source, ok: false, level: 0, text: 'no result (' + (job.report?.errorMessage || job.errorMessage || job.error?.message || job.status || 'unavailable') + ')' };\n  const t = job.report?.summary?.taxonomies || [];\n  return { source, ok: true, level: Math.max(0, ...t.map(x => rank[x.level] ?? 0)), text: t.map(x => x.predicate + ': ' + x.value + ' [' + x.level + ']').join('; ') || 'nothing known' };\n}\nconst intel = [read('OTX', 'OTX report'), read('VirusTotal', 'VirusTotal report')];\nconst worst = Math.max(...intel.map(i => i.level));\nconst reputation = worst === 2 ? 'malicious' : worst === 1 ? 'suspicious' : intel.some(i => i.ok) ? 'not known as malicious' : 'unavailable';\nconst table = '| Source | Result |\\n|---|---|\\n' + intel.map(i => '| ' + i.source + ' | ' + i.text.replace(/\\|/g, '/').slice(0, 300) + ' |').join('\\n');\n// The account is already compromised, so containment is always recommended;\n// a known bad IP only raises the severity.\nreturn [{ json: { reputation, severity: worst === 2 ? 4 : 3, table } }];\n"
+      }
+    },
+    {
+      "id": "48ef39f6-7c29-59d5-b629-5731cd19e4c9",
+      "name": "Document enrichment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1960,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/comment",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: '## Threat intelligence\\n' + $json.table + '\\n\\n**IP reputation:** ' + $json.reputation }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "80ad91d5-c106-5509-84f1-1b6c30e0560c",
+      "name": "Set severity",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        -100
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ severity: $('Assess risk').first().json.severity, status: 'InProgress' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "e01c13d4-0af0-586c-9a67-d064077ec0e0",
+      "name": "Create approval task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/task",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: 'Approve or reject the containment', group: 'Containment', status: 'InProgress', description: 'Proposed response on ' + $('Read alert').first().json.agent + ':\\n\\n1. Block ' + $('Read alert').first().json.ip + ' in the host firewall\\n2. Lock the account ' + $('Read alert').first().json.user + '\\n\\n**[Open the decision form](' + $execution.resumeFormUrl + ')** (valid for 30 minutes)' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "45e3bc98-7c05-5371-9a7c-538a7e458557",
+      "name": "Analyst decision",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2620,
+        -100
+      ],
+      "parameters": {
+        "resume": "form",
+        "formTitle": "WF1 - Containment decision",
+        "formDescription": "=Account {{ $('Read alert').first().json.user }} on {{ $('Read alert').first().json.agent }} was accessed from {{ $('Read alert').first().json.ip }} after password guessing. IP reputation: {{ $('Assess risk').first().json.reputation }}. Approving blocks the IP and locks the account.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve containment"
+                  },
+                  {
+                    "option": "Reject (false positive)"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Analyst",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Reason",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 30,
+        "resumeUnit": "minutes",
+        "options": {}
+      },
+      "webhookId": "95ea2781-876a-59b5-9591-d9bcf4c18c30",
+      "notes": "Deferred Choice: analyst or timeout",
+      "notesInFlow": true
+    },
+    {
+      "id": "f56b6f92-09b0-500b-8c63-f5edb34bd323",
+      "name": "Which decision?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2840,
+        -100
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cfe80d7f-6b98-55ab-ac58-dbc8f739bb7e",
+                    "leftValue": "={{ $json.Decision || '' }}",
+                    "rightValue": "Approve containment",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "bf477454-c1b8-529d-9469-c41917ded0c2",
+                    "leftValue": "={{ $json.Decision || '' }}",
+                    "rightValue": "Reject (false positive)",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Rejected"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Timeout"
+        }
+      },
+      "notes": "Exclusive Choice",
+      "notesInFlow": true
+    },
+    {
+      "id": "896c6031-23b0-5c62-b64f-4d940d3e07fd",
+      "name": "Wazuh login",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        -300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://wazuh.manager:55000/security/user/authenticate?raw=true",
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "token"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth"
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "lab-wazuh-api",
+          "name": "Wazuh API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f5370c1f-2f39-58c3-93d3-6fa724df243d",
+      "name": "Block source IP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        -300
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://wazuh.manager:55000/active-response?agents_list={{ $('Read alert').first().json.agentId }}",
+        "options": {
+          "allowUnauthorizedCerts": true
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Wazuh login').first().json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ command: '!firewall-drop', arguments: [], alert: { data: { srcip: $('Read alert').first().json.ip } } }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "28866d74-fbf8-5f91-9f4c-cfc6d6fbdd30",
+      "name": "Lock account",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3520,
+        -300
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://wazuh.manager:55000/active-response?agents_list={{ $('Read alert').first().json.agentId }}",
+        "options": {
+          "allowUnauthorizedCerts": true
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Wazuh login').first().json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ command: '!disable-account', arguments: [], alert: { data: { dstuser: $('Read alert').first().json.user } } }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b06340e9-e421-5fa4-9c56-15d2f668d61d",
+      "name": "Outcome: contained",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3740,
+        -300
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Analyst decision').first().json, a = $('Read alert').first().json;\nconst sent = n => ($(n).first().json.data?.affected_items || []).includes(a.agentId);\nconst ok = sent('Block source IP') && sent('Lock account');\nreturn [{ json: {\n  outcome: ok ? 'contained' : 'containment incomplete',\n  message: '**Approved by ' + d.Analyst + ':** ' + d.Reason + '\\n\\n- Block ' + a.ip + ': ' + (sent('Block source IP') ? 'command sent to the agent' : '**FAILED**') + '\\n- Lock ' + a.user + ': ' + (sent('Lock account') ? 'command sent to the agent' : '**FAILED**'),\n  update: ok ? { status: 'TruePositive', impactStatus: 'WithImpact', summary: 'Account ' + a.user + ' was accessed from ' + a.ip + ' after password guessing. IP blocked and account locked after approval by ' + d.Analyst + '.' } : { severity: 4, tags: ['wf1', 'containment-failed'] },\n} }];\n"
+      }
+    },
+    {
+      "id": "2fec1c0b-6988-5c46-9a55-a635e9e4a685",
+      "name": "Outcome: rejected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Analyst decision').first().json;\nreturn [{ json: {\n  outcome: 'rejected',\n  message: '**Rejected by ' + d.Analyst + ':** ' + d.Reason + '\\n\\nNo action was taken on the host.',\n  update: { status: 'FalsePositive', impactStatus: 'NoImpact', summary: 'Rejected as a false positive by ' + d.Analyst + ': ' + d.Reason },\n} }];\n"
+      }
+    },
+    {
+      "id": "16e55311-3320-561d-a262-f15f417220fc",
+      "name": "Outcome: no answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        100
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: {\n  outcome: 'timeout',\n  message: '**No decision within 30 minutes.** No action was taken on the host. Severity raised to critical: an analyst must handle this case manually.',\n  update: { severity: 4 },\n} }];\n"
+      }
+    },
+    {
+      "id": "c0035dd6-a22f-57f1-b02e-fd4f88af4fb0",
+      "name": "Document outcome",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3980,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/comment",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: '## Response\\n' + $json.message }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      },
+      "notes": "Simple Merge",
+      "notesInFlow": true
+    },
+    {
+      "id": "a9dbeede-22a9-5886-9c4a-93b95722527b",
+      "name": "Close approval task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4200,
+        -100
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=http://thehive:9000/thehive/api/v1/task/{{ $('Create approval task').first().json._id }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ status: ($('Which decision?').isExecuted ? [$('Outcome: contained'), $('Outcome: rejected'), $('Outcome: no answer')].find(n => n.isExecuted).first().json : {}).outcome === 'timeout' ? 'Cancel' : 'Completed' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "7e0c1e6b-6c84-5132-8187-d6df9fe75e90",
+      "name": "Update case",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4420,
+        -100
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(($('Which decision?').isExecuted ? [$('Outcome: contained'), $('Outcome: rejected'), $('Outcome: no answer')].find(n => n.isExecuted).first().json : {}).update) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Wazuh alert": {
+      "main": [
+        [
+          {
+            "node": "Read alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read alert": {
+      "main": [
+        [
+          {
+            "node": "Login succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Login succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Create case",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record TheHive alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create case": {
+      "main": [
+        [
+          {
+            "node": "Add source IP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add source IP": {
+      "main": [
+        [
+          {
+            "node": "List analyzers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List analyzers": {
+      "main": [
+        [
+          {
+            "node": "Start OTX",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Start VirusTotal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start OTX": {
+      "main": [
+        [
+          {
+            "node": "OTX report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OTX report": {
+      "main": [
+        [
+          {
+            "node": "Both reports ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start VirusTotal": {
+      "main": [
+        [
+          {
+            "node": "VirusTotal report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VirusTotal report": {
+      "main": [
+        [
+          {
+            "node": "Both reports ready",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Both reports ready": {
+      "main": [
+        [
+          {
+            "node": "Assess risk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assess risk": {
+      "main": [
+        [
+          {
+            "node": "Document enrichment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document enrichment": {
+      "main": [
+        [
+          {
+            "node": "Set severity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set severity": {
+      "main": [
+        [
+          {
+            "node": "Create approval task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create approval task": {
+      "main": [
+        [
+          {
+            "node": "Analyst decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyst decision": {
+      "main": [
+        [
+          {
+            "node": "Which decision?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which decision?": {
+      "main": [
+        [
+          {
+            "node": "Wazuh login",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outcome: rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outcome: no answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wazuh login": {
+      "main": [
+        [
+          {
+            "node": "Block source IP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Block source IP": {
+      "main": [
+        [
+          {
+            "node": "Lock account",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lock account": {
+      "main": [
+        [
+          {
+            "node": "Outcome: contained",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome: contained": {
+      "main": [
+        [
+          {
+            "node": "Document outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document outcome": {
+      "main": [
+        [
+          {
+            "node": "Close approval task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close approval task": {
+      "main": [
+        [
+          {
+            "node": "Update case",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome: rejected": {
+      "main": [
+        [
+          {
+            "node": "Document outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome: no answer": {
+      "main": [
+        [
+          {
+            "node": "Document outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "timezone": "UTC"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

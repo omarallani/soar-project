@@ -1,0 +1,9 @@
+#!/bin/bash
+# Run by the Wazuh container before Wazuh starts: permissions of our own files.
+set -e
+chown root:wazuh /var/ossec/integrations/custom-n8n
+chmod 750 /var/ossec/integrations/custom-n8n
+chown wazuh:wazuh /var/ossec/etc/rules/soar_rules.xml
+chmod 660 /var/ossec/etc/rules/soar_rules.xml
+( umask 027; printf '%s' "$N8N_WEBHOOK_TOKEN" > /var/ossec/etc/n8n_webhook_token )
+chown root:wazuh /var/ossec/etc/n8n_webhook_token

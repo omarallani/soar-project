@@ -1,0 +1,24 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Machine-specific output and runtime data
+local/
+data/
+volumes/
+*.log
+# Sanitised execution traces are deliverables
+!evidence/**/*.log
+
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Certificates and passwords created by lab.sh
+stacks/*/generated/

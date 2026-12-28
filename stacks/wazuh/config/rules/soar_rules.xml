@@ -1,0 +1,28 @@
+<!-- Custom rules that start the SOAR workflows. IDs 100100-100199 are ours. -->
+<group name="soar,sshd,">
+
+  <!-- 5 failed SSH passwords from one address in 2 minutes -->
+  <rule id="100100" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>5760</if_matched_sid>
+    <same_source_ip />
+    <description>SOAR: SSH password guessing from $(srcip)</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>soar_ssh_guessing,</group>
+  </rule>
+
+  <!-- The same address then logs in: the account must be considered compromised -->
+  <rule id="100101" level="13" timeframe="300">
+    <if_group>authentication_success</if_group>
+    <if_matched_group>soar_ssh_guessing</if_matched_group>
+    <same_source_ip />
+    <description>SOAR: SSH login succeeded after password guessing from $(srcip)</description>
+    <mitre>
+      <id>T1110.001</id>
+      <id>T1078</id>
+    </mitre>
+    <group>soar_ssh_compromise,</group>
+  </rule>
+
+</group>

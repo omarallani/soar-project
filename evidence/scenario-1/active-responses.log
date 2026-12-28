@@ -1,0 +1,15 @@
+2026/12/28 15:42:50 active-response/bin/restart.sh agent reload   
+2026/12/28 20:38:18 active-response/bin/firewall-drop: Starting
+2026/12/28 20:38:18 active-response/bin/firewall-drop: {"version":1,"origin":{"name":null,"module":"wazuh-execd"},"command":"add","parameters":{"extra_args":[],"alert":{"data":{"srcip":"172.28.30.66"}},"program":"active-response/bin/firewall-drop"}}
+
+2026/12/28 20:38:18 active-response/bin/firewall-drop: {"version":1,"origin":{"name":"firewall-drop","module":"active-response"},"command":"check_keys","parameters":{"keys":["172.28.30.66"]}}
+2026/12/28 20:38:18 active-response/bin/firewall-drop: {"version":1,"origin":{"name":null,"module":"wazuh-execd"},"command":"continue","parameters":{"extra_args":[],"alert":{"data":{"srcip":"172.28.30.66"}},"program":"active-response/bin/firewall-drop"}}
+
+2026/12/28 20:38:18 active-response/bin/firewall-drop: Ended
+2026/12/28 20:38:18 active-response/bin/disable-account: Starting
+2026/12/28 20:38:18 active-response/bin/disable-account: {"version":1,"origin":{"name":null,"module":"wazuh-execd"},"command":"add","parameters":{"extra_args":[],"alert":{"data":{"dstuser":"webadmin"}},"program":"active-response/bin/disable-account"}}
+
+2026/12/28 20:38:18 active-response/bin/disable-account: {"version":1,"origin":{"name":"disable-account","module":"active-response"},"command":"check_keys","parameters":{"keys":["webadmin"]}}
+2026/12/28 20:38:18 active-response/bin/disable-account: {"version":1,"origin":{"name":null,"module":"wazuh-execd"},"command":"continue","parameters":{"extra_args":[],"alert":{"data":{"dstuser":"webadmin"}},"program":"active-response/bin/disable-account"}}
+
+2026/12/28 20:38:18 active-response/bin/disable-account: Ended

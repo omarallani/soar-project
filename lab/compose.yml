@@ -1,0 +1,25 @@
+# Isolated endpoints. Neither container has Internet access or a published port.
+services:
+  victim:
+    build: ./lab/victim
+    image: soar-lab/victim:1
+    hostname: victim-web01
+    restart: unless-stopped
+    networks:
+      endpoints: { ipv4_address: 172.28.20.10 }
+      attack: { ipv4_address: 172.28.30.10 }
+    cap_add: [NET_ADMIN]   # lets the Wazuh active response block an IP with iptables
+    volumes:
+      - victim_ossec_etc:/var/ossec/etc
+    depends_on: [wazuh.manager]
+
+  attacker:
+    build: ./lab/attacker
+    image: soar-lab/attacker:1
+    hostname: attacker
+    restart: unless-stopped
+    networks:
+      attack: { ipv4_address: 172.28.30.66 }
+
+volumes:
+  victim_ossec_etc:

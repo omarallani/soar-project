@@ -1,0 +1,108 @@
+# TheHive 6 + Cortex 4, adapted from the StrangeBee "testing" profile
+# (https://github.com/StrangeBeeCorp/docker): no reverse proxy, no TheHive Flow
+# (n8n and Tracecat are the SOAR here) and smaller Java heaps.
+# Data and generated secrets live in stacks/thehive/generated/ (ignored by Git).
+services:
+  cassandra:
+    image: cassandra:4.1.12
+    hostname: cassandra
+    restart: unless-stopped
+    user: ${LAB_UID}:${LAB_GID}
+    networks: [soc]
+    environment:
+      CASSANDRA_CLUSTER_NAME: TheHive
+      CASSANDRA_NUM_TOKENS: "4"
+      MAX_HEAP_SIZE: 768M
+      HEAP_NEWSIZE: 192M
+    volumes:
+      - ./stacks/thehive/generated/cassandra/data:/var/lib/cassandra
+      - ./stacks/thehive/generated/cassandra/logs:/var/log/cassandra
+    mem_limit: 1600m
+    memswap_limit: 1600m
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' || exit 1"]
+      start_period: 180s
+      interval: 10s
+      timeout: 10s
+      retries: 6
+
+  elasticsearch:
+    image: elasticsearch:8.19.26
+    hostname: elasticsearch
+    restart: unless-stopped
+    user: ${LAB_UID}:0
+    networks: [soc]
+    environment:
+      http.host: 0.0.0.0
+      discovery.type: single-node
+      cluster.name: hive
+      xpack.security.enabled: "true"
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?run lab.sh first}
+      ES_JAVA_OPTS: -Xms768m -Xmx768m
+    volumes:
+      - ./stacks/thehive/generated/elasticsearch/data:/usr/share/elasticsearch/data
+      - ./stacks/thehive/generated/elasticsearch/logs:/usr/share/elasticsearch/logs
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    mem_limit: 1600m
+    memswap_limit: 1600m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs -u \"elastic:$$ELASTIC_PASSWORD\" http://localhost:9200/_cat/health || exit 1"]
+      start_period: 120s
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  thehive:
+    image: strangebee/thehive:6.0.0-3
+    hostname: thehive
+    restart: unless-stopped
+    command: --no-config --no-config-secret
+    user: ${LAB_UID}:${LAB_GID}
+    networks: [soc]
+    ports:
+      - "9000:9000"
+    environment:
+      JAVA_OPTS: -Xms1024M -Xmx1024M -XX:MaxMetaspaceSize=400m -XX:ReservedCodeCacheSize=250m
+    volumes:
+      - ./stacks/thehive/config/thehive/application.conf:/etc/thehive/application.conf:ro
+      - ./stacks/thehive/config/thehive/logback.xml:/etc/thehive/logback.xml:ro
+      - ./stacks/thehive/generated/thehive/secret.conf:/etc/thehive/secret.conf:ro
+      - ./stacks/thehive/generated/thehive/index.conf:/etc/thehive/index.conf:ro
+      - ./stacks/thehive/generated/thehive/files:/opt/thp/thehive/files
+      - ./stacks/thehive/generated/thehive/logs:/var/log/thehive
+    mem_limit: 2g
+    memswap_limit: 2g
+    depends_on:
+      cassandra: { condition: service_healthy }
+      elasticsearch: { condition: service_healthy }
+
+  cortex:
+    image: thehiveproject/cortex:4.2.0
+    hostname: cortex
+    restart: unless-stopped
+    user: ${LAB_UID}:${LAB_GID}
+    # Cortex starts each analyzer as a container, so it needs the Docker socket.
+    # That is equivalent to root on the VM: acceptable in this lab, not in production.
+    group_add: ["${DOCKER_GID}"]
+    networks: [soc]
+    ports:
+      - "9001:9001"
+    environment:
+      JAVA_OPTS: -Xms512M -Xmx512M -XX:MaxMetaspaceSize=300m -XX:ReservedCodeCacheSize=200m
+      es_uri: http://elasticsearch:9200
+      job_directory: /tmp/cortex-jobs
+      docker_job_directory: ${LAB_DIR}/stacks/thehive/generated/cortex/jobs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./stacks/thehive/config/cortex/application.conf:/etc/cortex/application.conf:ro
+      - ./stacks/thehive/config/cortex/logback.xml:/etc/cortex/logback.xml:ro
+      - ./stacks/thehive/generated/cortex/secret.conf:/etc/cortex/secret.conf:ro
+      - ./stacks/thehive/generated/cortex/index.conf:/etc/cortex/index.conf:ro
+      - ./stacks/thehive/generated/cortex/jobs:/tmp/cortex-jobs
+      - ./stacks/thehive/generated/cortex/logs:/var/log/cortex
+      - ./stacks/thehive/generated/cortex/neurons:/opt/cortexneurons
+    mem_limit: 1400m
+    memswap_limit: 1400m
+    depends_on:
+      elasticsearch: { condition: service_healthy }

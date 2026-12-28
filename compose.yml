@@ -1,0 +1,23 @@
+# Base of the lab: project name and networks.
+# The stacks are added with several -f options by lab.sh, so every relative
+# path in every compose file starts from this directory.
+name: soar
+
+networks:
+  # Security tools. The only network with Internet access.
+  soc:
+    ipam:
+      config:
+        - subnet: 172.28.10.0/24
+  # Agent to manager traffic only.
+  endpoints:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.20.0/24
+  # Attacker to victim traffic only.
+  attack:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.30.0/24
