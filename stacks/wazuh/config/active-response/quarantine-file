@@ -1,0 +1,65 @@
+#!/bin/sh
+# Wazuh active-response: quarantine a downloaded file and remove any cron
+# persistence that refers to it. Triggered from the n8n workflow through the
+# Wazuh API after the analyst approves. Reads the AR JSON on stdin.
+#
+# Written in POSIX sh (not python) because a Wazuh *agent* does not ship the
+# bundled python interpreter that the manager has. Only files under a small
+# allow-list are touched, so a crafted path cannot move an arbitrary file.
+
+LOG=/var/ossec/logs/active-responses.log
+QUARANTINE=/var/quarantine
+
+log() { printf '%s quarantine-file: %s\n' "$(date '+%Y/%m/%d %H:%M:%S')" "$1" >> "$LOG"; }
+
+read -r INPUT
+
+case "$INPUT" in
+  *'"command":"add"'*|*'"command": "add"'*) : ;;
+  *) log "command is not add, nothing to do"; exit 0 ;;
+esac
+
+# Pull file_path out of the JSON (one value, no nested quotes expected)
+FILE=$(printf '%s' "$INPUT" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+
+if [ -z "$FILE" ]; then
+  log "no file_path in the alert"
+  exit 0
+fi
+
+# allow-list: only quarantine files under these roots
+case "$FILE" in
+  /srv/downloads/*|/tmp/*|/home/*) : ;;
+  *) log "refused: $FILE is outside the allow-list"; exit 0 ;;
+esac
+
+if [ ! -f "$FILE" ]; then
+  log "file not found: $FILE"
+  exit 0
+fi
+
+mkdir -p "$QUARANTINE"
+chmod 700 "$QUARANTINE"
+BASE=$(basename "$FILE")
+DEST="$QUARANTINE/$(date +%s)-$BASE"
+if mv "$FILE" "$DEST"; then
+  chmod 000 "$DEST"
+  log "quarantined $FILE -> $DEST"
+else
+  log "could not move $FILE"
+  exit 1
+fi
+
+# Remove any cron persistence that runs this file (match by name or full path)
+for d in /etc/cron.d /var/spool/cron/crontabs /var/spool/cron; do
+  [ -d "$d" ] || continue
+  for f in "$d"/*; do
+    [ -f "$f" ] || continue
+    if grep -qF "$BASE" "$f" 2>/dev/null || grep -qF "$FILE" "$f" 2>/dev/null; then
+      rm -f "$f" && log "removed cron persistence $f"
+    fi
+  done
+done
+
+log "done"
+exit 0

@@ -1,0 +1,4 @@
+total 16
+drwx------ 2 root wazuh 4096 Dec 28 21:51 .
+drwxr-xr-x 1 root root  4096 Dec 28 21:51 ..
+---------- 1 root root    68 Dec 28 21:47 1798494673-system-update.sh

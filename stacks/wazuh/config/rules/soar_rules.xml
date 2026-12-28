@@ -24,5 +24,26 @@
     </mitre>
     <group>soar_ssh_compromise,</group>
   </rule>
+  <!-- A new file appears in the downloads directory: possible ingress tool transfer -->
+  <rule id="100102" level="10">
+    <if_sid>554</if_sid>
+    <field name="file">^/srv/downloads/</field>
+    <description>SOAR: suspicious file added to downloads: $(file)</description>
+    <mitre>
+      <id>T1105</id>
+    </mitre>
+    <group>soar_malicious_file,</group>
+  </rule>
+
+  <!-- A new cron job is planted: persistence -->
+  <rule id="100103" level="10">
+    <if_sid>554</if_sid>
+    <field name="file">^/etc/cron.d/</field>
+    <description>SOAR: cron persistence added: $(file)</description>
+    <mitre>
+      <id>T1053.003</id>
+    </mitre>
+    <group>soar_cron_persistence,</group>
+  </rule>
 
 </group>

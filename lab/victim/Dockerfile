@@ -24,6 +24,7 @@ RUN mkdir -p /run/sshd /srv/downloads /var/www/html \
 # Weak on purpose: scenario 1 guesses this password. Lab use only.
 RUN useradd -m -s /bin/bash webadmin && echo 'webadmin:sunshine' | chpasswd
 
+COPY quarantine-file /var/ossec/active-response/bin/quarantine-file
 COPY ossec.conf /opt/lab/ossec.conf
 COPY entrypoint.sh /entrypoint.sh
 CMD ["bash", "/entrypoint.sh"]

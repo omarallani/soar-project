@@ -1,0 +1,1097 @@
+{
+  "id": "wf2MaliciousFile",
+  "name": "WF2 - Malicious file and cron persistence",
+  "nodes": [
+    {
+      "id": "0d8226bb-1fe2-5a03-8491-161e6c5e0f0a",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        -280
+      ],
+      "parameters": {
+        "content": "## WF2 - Malicious file download and cron persistence\nATT&CK: T1105 Ingress Tool Transfer (Command and Control), T1053.003 Scheduled Task/Job: Cron (Persistence)\n\nWazuh FIM rules 100102 (file added to /srv/downloads) and 100103 (cron persistence). The file hash is enriched against VirusTotal and OTX; on approval the file is quarantined and its cron persistence removed.",
+        "width": 780,
+        "height": 190,
+        "color": 4
+      }
+    },
+    {
+      "id": "673574d3-ab06-5909-9d2d-e204e5c07e6e",
+      "name": "Wazuh alert",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wazuh-file",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-wazuh-webhook",
+          "name": "Wazuh webhook token"
+        }
+      },
+      "webhookId": "946ab391-7792-5367-8a8d-4b62bdcb29cc"
+    },
+    {
+      "id": "74a5a325-df3b-5d6e-9e35-f3e577aee348",
+      "name": "Read alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Keep only the fields the workflow needs from the Wazuh FIM alert\nconst a = $input.first().json.body;\nconst sc = a.syscheck || {};\nconst path = sc.path || '';\nif (!path) throw new Error('The alert has no syscheck.path');\nreturn [{ json: {\n  alertId: String(a.id), ruleId: String(a.rule.id), rule: a.rule.description, level: a.rule.level,\n  techniques: a.rule.mitre?.id || [],\n  path, fileName: path.split('/').pop() || path,\n  sha256: (sc.sha256_after || '').toLowerCase(), event: sc.event || 'added',\n  agentId: a.agent.id, agent: a.agent.name, time: a.timestamp, log: String(a.full_log || '').slice(0, 500),\n} }];\n"
+      }
+    },
+    {
+      "id": "fa3ff571-6d17-5321-8e89-21747e67b90c",
+      "name": "Which event?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        140,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c253ad00-6446-5dca-af3f-5d9a575ad540",
+                    "leftValue": "={{ $json.ruleId }}",
+                    "rightValue": "100102",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Malicious file"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5393cc8c-e743-5fd4-a762-b798d5c48f5f",
+                    "leftValue": "={{ $json.ruleId }}",
+                    "rightValue": "100103",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Cron persistence"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "none"
+        }
+      },
+      "notes": "Exclusive Choice",
+      "notesInFlow": true
+    },
+    {
+      "id": "f2c7e84d-a010-5915-8ae1-9717f3fb8ed3",
+      "name": "Record persistence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://thehive:9000/thehive/api/v1/alert",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify((d => ({ type: 'wazuh', source: 'wazuh', sourceRef: d.alertId, title: 'Cron persistence on ' + d.agent + ': ' + d.fileName, description: d.rule + '\\n\\nCorrelated persistence. The response to the malicious file also removes this cron job.\\n\\n`' + d.log + '`', severity: 2, tlp: 2, pap: 2, tags: ['wazuh', 'wf2', 'persistence', ...d.techniques], observables: [{ dataType: 'filename', data: d.path, message: 'Cron file' }] }))($('Read alert').first().json)) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      },
+      "notes": "Cron: tracked, cleaned by the file response",
+      "notesInFlow": true
+    },
+    {
+      "id": "21166073-1fbc-5b11-97c2-fdc5dba3e48b",
+      "name": "Create case",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://thehive:9000/thehive/api/v1/case",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify((d => ({ title: 'Malicious file on ' + d.agent + ': ' + d.fileName, description: '## Detection\\n- **Rule:** ' + d.ruleId + ' - ' + d.rule + '\\n- **Host:** ' + d.agent + ' (agent ' + d.agentId + ')\\n- **File:** ' + d.path + '\\n- **SHA256:** ' + d.sha256 + '\\n- **Event:** ' + d.event + '\\n- **Time:** ' + d.time + '\\n- **ATT&CK:** ' + d.techniques.join(', ') + '\\n\\n`' + d.log + '`', severity: 2, tlp: 2, pap: 2, tags: ['wazuh', 'wf2', ...d.techniques] }))($('Read alert').first().json)) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "2f638cf0-5394-5897-9f2a-03aa383802a0",
+      "name": "Add file hash",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/observable",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ dataType: 'hash', data: $('Read alert').first().json.sha256, message: 'SHA256 of ' + $('Read alert').first().json.fileName, ioc: true, tags: ['wf2'] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "afce0514-88da-5460-b1e1-f810ca3cd613",
+      "name": "Add file name",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/observable",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ dataType: 'filename', data: $('Read alert').first().json.path, message: 'Dropped file', tags: ['wf2'] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "1bbeef79-a204-5a06-a303-59a176dd5c49",
+      "name": "List analyzers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        -120
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://cortex:9001/cortex/api/analyzer?range=all",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": false
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "notes": "Parallel Split",
+      "notesInFlow": true,
+      "executeOnce": true
+    },
+    {
+      "id": "eccfe916-e15f-558d-9be9-4cd0d1e5a4ae",
+      "name": "Start VirusTotal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        -260
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://cortex:9001/cortex/api/analyzer/{{ $('List analyzers').all().find(i => i.json.name.startsWith('VirusTotal_GetReport_')).json.id }}/run",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ dataType: 'hash', data: $('Read alert').first().json.sha256, tlp: 2, pap: 2 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8c0983bb-0522-5287-833f-c8972a478ced",
+      "name": "VirusTotal report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        -260
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://cortex:9001/cortex/api/job/{{ $json.id }}/waitreport?atMost=3minutes",
+        "options": {
+          "timeout": 200000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "22fec32a-c05f-515b-a01d-712b97848301",
+      "name": "Start OTX",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        20
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://cortex:9001/cortex/api/analyzer/{{ $('List analyzers').all().find(i => i.json.name.startsWith('OTXQuery_')).json.id }}/run",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ dataType: 'hash', data: $('Read alert').first().json.sha256, tlp: 2, pap: 2 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1ff64c94-6f03-55bd-a085-198806a8c9e0",
+      "name": "OTX report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        20
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://cortex:9001/cortex/api/job/{{ $json.id }}/waitreport?atMost=3minutes",
+        "options": {
+          "timeout": 200000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-cortex",
+          "name": "Cortex"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c9811e7e-8e7c-5a41-b3a8-2de6eb0f3241",
+      "name": "Both reports ready",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1740,
+        -120
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {
+          "includeUnpaired": true
+        }
+      },
+      "notes": "Synchronization",
+      "notesInFlow": true
+    },
+    {
+      "id": "bc1c1054-eee1-5e33-85b4-a06c8c9dffaa",
+      "name": "Assess risk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1960,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "// Combine the two hash reports into one verdict on the file.\nconst rank = { info: 0, safe: 0, suspicious: 1, malicious: 2 };\nfunction read(source, node) {\n  const job = $(node).first().json;\n  if (job.status !== 'Success') return { source, ok: false, level: 0, text: 'no result (' + (job.report?.errorMessage || job.errorMessage || job.error?.message || job.status || 'unavailable') + ')' };\n  const t = job.report?.summary?.taxonomies || [];\n  return { source, ok: true, level: Math.max(0, ...t.map(x => rank[x.level] ?? 0)), text: t.map(x => x.predicate + ': ' + x.value + ' [' + x.level + ']').join('; ') || 'nothing known' };\n}\nconst intel = [read('VirusTotal', 'VirusTotal report'), read('OTX', 'OTX report')];\nconst worst = Math.max(...intel.map(i => i.level));\nconst verdict = worst === 2 ? 'malicious' : worst === 1 ? 'suspicious' : intel.some(i => i.ok) ? 'not known as malicious' : 'unavailable';\nconst table = '| Source | Result |\\n|---|---|\\n' + intel.map(i => '| ' + i.source + ' | ' + i.text.replace(/\\|/g, '/').slice(0, 300) + ' |').join('\\n');\nreturn [{ json: { verdict, malicious: worst === 2, severity: worst === 2 ? 3 : 2, table } }];\n"
+      }
+    },
+    {
+      "id": "72a114a2-9204-5f84-8f84-a15a85e6d072",
+      "name": "Document enrichment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/comment",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: '## File reputation\\n' + $json.table + '\\n\\n**Verdict:** ' + $json.verdict }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "f1d34e44-caf2-5654-80b0-0a19f4f7a91d",
+      "name": "Set severity",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        -120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ severity: $('Assess risk').first().json.severity, status: 'InProgress' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "d236825a-d9f7-5272-b6f7-e3713ac7a549",
+      "name": "Create approval task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2620,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/task",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: 'Approve or reject the quarantine', group: 'Containment', status: 'InProgress', description: 'Proposed response on ' + $('Read alert').first().json.agent + ':\\n\\n1. Quarantine ' + $('Read alert').first().json.path + '\\n2. Remove any cron persistence that runs it\\n\\n**[Open the decision form](' + $execution.resumeFormUrl + ')** (valid for 30 minutes)' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "3abda9bb-a863-5586-8665-3b811208b39a",
+      "name": "Analyst decision",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2840,
+        -120
+      ],
+      "parameters": {
+        "resume": "form",
+        "formTitle": "WF2 - Quarantine decision",
+        "formDescription": "=File {{ $('Read alert').first().json.fileName }} ({{ $('Assess risk').first().json.verdict }}) was dropped on {{ $('Read alert').first().json.agent }} at {{ $('Read alert').first().json.path }}. Approving quarantines the file and removes its cron persistence.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve quarantine"
+                  },
+                  {
+                    "option": "Reject (false positive)"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Analyst",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Reason",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 30,
+        "resumeUnit": "minutes",
+        "options": {}
+      },
+      "webhookId": "017d0199-d318-51c0-8bee-07df7464bdd9",
+      "notes": "Deferred Choice: analyst or timeout",
+      "notesInFlow": true
+    },
+    {
+      "id": "dc04acf7-84e7-5f70-8735-4e8772e5da03",
+      "name": "Which decision?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3060,
+        -120
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c202a0c2-e5bb-57f1-8a32-3dc78d0bec2e",
+                    "leftValue": "={{ $json.Decision || '' }}",
+                    "rightValue": "Approve quarantine",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "bf477454-c1b8-529d-9469-c41917ded0c2",
+                    "leftValue": "={{ $json.Decision || '' }}",
+                    "rightValue": "Reject (false positive)",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Rejected"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Timeout"
+        }
+      },
+      "notes": "Exclusive Choice",
+      "notesInFlow": true
+    },
+    {
+      "id": "ec302dee-cfde-5fe6-96a9-61a33ccbe214",
+      "name": "Wazuh login",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        -320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://wazuh.manager:55000/security/user/authenticate?raw=true",
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "token"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth"
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "lab-wazuh-api",
+          "name": "Wazuh API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9fb68c7a-cd33-58fd-9bc6-1bd0dc066ee5",
+      "name": "Quarantine file",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3520,
+        -320
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://wazuh.manager:55000/active-response?agents_list={{ $('Read alert').first().json.agentId }}",
+        "options": {
+          "allowUnauthorizedCerts": true
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Wazuh login').first().json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ command: '!quarantine-file', arguments: [], alert: { data: { file_path: $('Read alert').first().json.path } } }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "cbfc26a1-077c-502a-a1bc-59953fe8fed4",
+      "name": "Outcome: quarantined",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3740,
+        -320
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Analyst decision').first().json, a = $('Read alert').first().json;\nconst sent = ($('Quarantine file').first().json.data?.affected_items || []).includes(a.agentId);\nreturn [{ json: {\n  outcome: sent ? 'quarantined' : 'quarantine incomplete',\n  message: '**Approved by ' + d.Analyst + ':** ' + d.Reason + '\\n\\n- Quarantine ' + a.path + ': ' + (sent ? 'command sent to the agent' : '**FAILED**') + '\\n- Remove cron persistence: handled by the same response',\n  update: sent ? { status: 'TruePositive', impactStatus: 'WithImpact', summary: 'Malicious file ' + a.fileName + ' quarantined and cron persistence removed on ' + a.agent + ' after approval by ' + d.Analyst + '.' } : { severity: 3, tags: ['wf2', 'containment-failed'] },\n} }];\n"
+      }
+    },
+    {
+      "id": "c3f13c0c-0bb2-5b8c-880b-a0f88d4d770f",
+      "name": "Outcome: rejected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Analyst decision').first().json;\nreturn [{ json: {\n  outcome: 'rejected',\n  message: '**Rejected by ' + d.Analyst + ':** ' + d.Reason + '\\n\\nThe file was left in place.',\n  update: { status: 'FalsePositive', impactStatus: 'NoImpact', summary: 'Rejected as a false positive by ' + d.Analyst + ': ' + d.Reason },\n} }];\n"
+      }
+    },
+    {
+      "id": "f916d3d6-a04e-5de6-a6a6-254c489a7faa",
+      "name": "Outcome: no answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        80
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: {\n  outcome: 'timeout',\n  message: '**No decision within 30 minutes.** The file was left in place. Severity raised: an analyst must handle this case manually.',\n  update: { severity: 3 },\n} }];\n"
+      }
+    },
+    {
+      "id": "753e2fe9-5731-5199-aee4-7ad5c09b866e",
+      "name": "Document outcome",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3960,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}/comment",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: '## Response\\n' + $json.message }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      },
+      "notes": "Simple Merge",
+      "notesInFlow": true
+    },
+    {
+      "id": "dc34964b-09f1-5196-81d2-bbc5f54d40ee",
+      "name": "Close approval task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4180,
+        -120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=http://thehive:9000/thehive/api/v1/task/{{ $('Create approval task').first().json._id }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ status: ([$('Outcome: quarantined'), $('Outcome: rejected'), $('Outcome: no answer')].find(n => n.isExecuted).first().json).outcome === 'timeout' ? 'Cancel' : 'Completed' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    },
+    {
+      "id": "6d011559-cd74-52a4-ad83-b63ae23fa2e3",
+      "name": "Update case",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4400,
+        -120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=http://thehive:9000/thehive/api/v1/case/{{ $('Create case').first().json._id }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(([$('Outcome: quarantined'), $('Outcome: rejected'), $('Outcome: no answer')].find(n => n.isExecuted).first().json).update) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "lab-thehive",
+          "name": "TheHive service account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Wazuh alert": {
+      "main": [
+        [
+          {
+            "node": "Read alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read alert": {
+      "main": [
+        [
+          {
+            "node": "Which event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which event?": {
+      "main": [
+        [
+          {
+            "node": "Create case",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record persistence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create case": {
+      "main": [
+        [
+          {
+            "node": "Add file hash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add file hash": {
+      "main": [
+        [
+          {
+            "node": "Add file name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add file name": {
+      "main": [
+        [
+          {
+            "node": "List analyzers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List analyzers": {
+      "main": [
+        [
+          {
+            "node": "Start VirusTotal",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Start OTX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start VirusTotal": {
+      "main": [
+        [
+          {
+            "node": "VirusTotal report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VirusTotal report": {
+      "main": [
+        [
+          {
+            "node": "Both reports ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start OTX": {
+      "main": [
+        [
+          {
+            "node": "OTX report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OTX report": {
+      "main": [
+        [
+          {
+            "node": "Both reports ready",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Both reports ready": {
+      "main": [
+        [
+          {
+            "node": "Assess risk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assess risk": {
+      "main": [
+        [
+          {
+            "node": "Document enrichment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document enrichment": {
+      "main": [
+        [
+          {
+            "node": "Set severity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set severity": {
+      "main": [
+        [
+          {
+            "node": "Create approval task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create approval task": {
+      "main": [
+        [
+          {
+            "node": "Analyst decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyst decision": {
+      "main": [
+        [
+          {
+            "node": "Which decision?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which decision?": {
+      "main": [
+        [
+          {
+            "node": "Wazuh login",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outcome: rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outcome: no answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wazuh login": {
+      "main": [
+        [
+          {
+            "node": "Quarantine file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quarantine file": {
+      "main": [
+        [
+          {
+            "node": "Outcome: quarantined",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome: quarantined": {
+      "main": [
+        [
+          {
+            "node": "Document outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document outcome": {
+      "main": [
+        [
+          {
+            "node": "Close approval task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close approval task": {
+      "main": [
+        [
+          {
+            "node": "Update case",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome: rejected": {
+      "main": [
+        [
+          {
+            "node": "Document outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome: no answer": {
+      "main": [
+        [
+          {
+            "node": "Document outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "timezone": "UTC"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

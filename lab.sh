@@ -6,6 +6,7 @@
 #   ./lab.sh up thehive   start TheHive and Cortex, and connect OTX and VirusTotal
 #   ./lab.sh up n8n       start n8n, publish the workflows and connect Wazuh to them
 #   ./lab.sh scenario 1   run attack scenario 1 (add --verify after you approve)
+#   ./lab.sh scenario 2   run attack scenario 2 (malicious file + cron persistence)
 #   ./lab.sh smoke [wazuh|thehive|n8n]  check that the stack really works
 #   ./lab.sh status       containers, memory and agents
 #   ./lab.sh passwords    show the generated logins
@@ -161,9 +162,9 @@ wait_alert() {
     sleep 3
   done
   echo "Rule $rid fired after $((SECONDS - start))s"
-  mkdir -p evidence/scenario-1
+  mkdir -p "${EVDIR:-evidence/scenario-1}"
   compose exec -T wazuh.manager sh -c "grep -F '\"id\":\"$rid\"' /var/ossec/logs/alerts/alerts.json | tail -1" \
-    | tee -a "evidence/scenario-1/alerts-$rid.json" \
+    | tee -a "${EVDIR:-evidence/scenario-1}/alerts-$rid.json" \
     | jq -c '{rule: .rule.id, desc: .rule.description, srcip: .data.srcip, mitre: .rule.mitre.id}' 2>/dev/null || true
 }
 
@@ -173,7 +174,8 @@ cmd_scenario() {
   [ -n "$(compose ps -q n8n)" ] || die "n8n is not running. Run './lab.sh up n8n' first."
   case "${1:-}" in
     1) if [ "${2:-}" = "--verify" ]; then . scenarios/verify-scenario-1.sh; else . scenarios/scenario-1-ssh.sh; fi ;;
-    *) die "Use: ./lab.sh scenario 1 [--verify]" ;;
+    2) if [ "${2:-}" = "--verify" ]; then . scenarios/verify-scenario-2.sh; else . scenarios/scenario-2-file.sh; fi ;;
+    *) die "Use: ./lab.sh scenario 1|2 [--verify]" ;;
   esac
 }
 
@@ -258,5 +260,5 @@ case "${1:-}" in
   status)    cmd_status ;;
   passwords) cmd_passwords ;;
   compose)   need_docker; shift; compose "$@" ;;
-  *)         sed -n '2,13p' "$0"; exit 1 ;;
+  *)         sed -n '2,14p' "$0"; exit 1 ;;
 esac

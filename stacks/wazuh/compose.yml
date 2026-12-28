@@ -43,6 +43,7 @@ services:
       - ./stacks/wazuh/config/rules/soar_rules.xml:/wazuh-config-mount/etc/rules/soar_rules.xml:ro
       - ./stacks/wazuh/config/integrations/custom-n8n.py:/wazuh-config-mount/integrations/custom-n8n:ro
       - ./stacks/wazuh/config/init/10-soar.sh:/entrypoint-scripts/10-soar.sh:ro
+      - ./stacks/wazuh/config/integrations/custom-n8n.py:/wazuh-config-mount/integrations/custom-n8n2:ro
     depends_on: [wazuh.indexer]
 
   wazuh.indexer:
