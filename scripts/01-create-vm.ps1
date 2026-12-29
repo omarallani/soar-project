@@ -82,7 +82,7 @@ try {
 
 # Lets the VM reach Ollama on Windows at 10.0.2.2:11434
 & $VBoxManage modifyvm $VmName --nat-localhostreachable1 on
-if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not enable access from the VM to Windows. Tell Claude; the VM itself is fine.' }
+if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not enable access from the VM to Windows. Workflow 3 needs it to reach Ollama; the VM itself is fine.' }
 
 Write-Host ''
 Write-Host "Done. The VM '$VmName' is ready: $MemoryMB MB RAM, $Cpus CPUs, disk grows up to $([math]::Round($DiskMB / 1024)) GB."

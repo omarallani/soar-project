@@ -1,0 +1,7 @@
+{$BASE_DOMAIN} {
+	bind {$ADDRESS}
+	handle_path /api* {
+		reverse_proxy http://tc-api:8000
+	}
+	reverse_proxy http://tc-ui:3000
+}

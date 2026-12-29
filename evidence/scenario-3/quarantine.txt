@@ -1,0 +1,4 @@
+total 16
+drwx------ 2 root wazuh 4096 Dec 29 15:34 .
+drwxr-xr-x 1 root root  4096 Dec 29 15:34 ..
+---------- 1 root root    44 Dec 29 15:11 1798558478-upload.php

@@ -18,7 +18,8 @@ RUN apt-get update \
 RUN mkdir -p /run/sshd /srv/downloads /var/www/html \
  && printf 'PasswordAuthentication yes\nPermitRootLogin no\nMaxAuthTries 3\n' > /etc/ssh/sshd_config.d/lab.conf \
  && sed -i 's/^session\s\+required\s\+pam_loginuid.so/session optional pam_loginuid.so/' /etc/pam.d/sshd /etc/pam.d/cron \
- && sed -i '/imklog/d' /etc/rsyslog.conf \
+ && sed -i -e '/imklog/d' -e 's/^\$RepeatedMsgReduction on/$RepeatedMsgReduction off/' /etc/rsyslog.conf \
+ && grep -q '^\$RepeatedMsgReduction off' /etc/rsyslog.conf \
  && rm -f /etc/ssh/ssh_host_*
 
 # Weak on purpose: scenario 1 guesses this password. Lab use only.

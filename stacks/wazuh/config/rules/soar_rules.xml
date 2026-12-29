@@ -45,5 +45,35 @@
     </mitre>
     <group>soar_cron_persistence,</group>
   </rule>
+  <!-- A web shell (.php) is dropped into the web root: T1505.003 -->
+  <rule id="100104" level="10">
+    <if_sid>554</if_sid>
+    <!-- PCRE2: Wazuh's default OS_Regex treats "." as a literal dot and "\." as
+         "any char", so ".+\.php$" would never match a real filename. Use PCRE2. -->
+    <field name="file" type="pcre2">^/var/www/html/.+\.php$</field>
+    <description>SOAR: web shell dropped: $(file)</description>
+    <mitre>
+      <id>T1505.003</id>
+    </mitre>
+    <group>soar_webshell_file,</group>
+  </rule>
+
+  <!-- Base rule: anything logged by the "webshell" program -->
+  <rule id="100105" level="0">
+    <program_name>webshell</program_name>
+    <description>Web shell activity</description>
+  </rule>
+
+  <!-- The web shell runs an obfuscated (base64) command: T1059.004 + T1027 -->
+  <rule id="100106" level="12">
+    <if_sid>100105</if_sid>
+    <match>cmd=</match>
+    <description>SOAR: web shell executed an obfuscated command</description>
+    <mitre>
+      <id>T1059.004</id>
+      <id>T1027</id>
+    </mitre>
+    <group>soar_webshell_cmd,</group>
+  </rule>
 
 </group>

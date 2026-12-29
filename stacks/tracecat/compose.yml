@@ -1,0 +1,172 @@
+# Tracecat 0.34.3 (AI-augmented SOAR), trimmed from the official single-host compose:
+# temporal_ui dropped to save memory. caddy and executor also join the lab "soc"
+# network so Wazuh can reach Tracecat's webhook and Tracecat can reach TheHive and
+# the Ollama model on the Windows host (10.0.2.2:11434). Secrets come from
+# .env.generated (created by lab.sh) and are never committed.
+x-tc-image: &tc-image ghcr.io/tracecathq/tracecat:0.34.3
+
+services:
+  tc-caddy:
+    image: caddy:2.8.4-alpine
+    hostname: tracecat
+    restart: unless-stopped
+    networks: [tc-core, soc]
+    ports:
+      - "80:80"
+    environment:
+      BASE_DOMAIN: ":80"
+      ADDRESS: 0.0.0.0
+    volumes:
+      - ./stacks/tracecat/Caddyfile:/etc/caddy/Caddyfile:ro
+
+  tc-api:
+    image: *tc-image
+    hostname: tc-api
+    restart: unless-stopped
+    networks: [tc-core, tc-core-db]
+    environment:
+      LOG_LEVEL: INFO
+      TRACECAT__APP_ENV: production
+      TRACECAT__API_URL: http://tc-api:8000
+      TRACECAT__API_ROOT_PATH: /api
+      TRACECAT__EXECUTOR_URL: http://tc-executor:8000
+      TRACECAT__PUBLIC_APP_URL: http://localhost:8080
+      TRACECAT__PUBLIC_API_URL: http://localhost:8080/api
+      TRACECAT__ALLOW_ORIGINS: http://localhost:8080
+      TRACECAT__AUTH_TYPES: basic
+      TRACECAT__AUTH_MIN_PASSWORD_LENGTH: "12"
+      TRACECAT__AUTH_ALLOWED_DOMAINS: ""
+      TRACECAT__DB_ENCRYPTION_KEY: ${TRACECAT__DB_ENCRYPTION_KEY:?run lab.sh first}
+      TRACECAT__DB_SSLMODE: disable
+      TRACECAT__DB_URI: postgresql+psycopg://postgres:${TRACECAT__POSTGRES_PASSWORD:?run lab.sh first}@tc-postgres:5432/postgres
+      TRACECAT__SERVICE_KEY: ${TRACECAT__SERVICE_KEY:?run lab.sh first}
+      TRACECAT__SIGNING_SECRET: ${TRACECAT__SIGNING_SECRET:?run lab.sh first}
+      USER_AUTH_SECRET: ${TRACECAT__USER_AUTH_SECRET:?run lab.sh first}
+      RUN_MIGRATIONS: "true"
+      TEMPORAL__CLUSTER_URL: tc-temporal:7233
+      TEMPORAL__CLUSTER_QUEUE: tracecat-task-queue
+      TEMPORAL__CLUSTER_NAMESPACE: default
+      TEMPORAL__TASK_TIMEOUT: "600"
+      TRACECAT__EXECUTOR_CLIENT_TIMEOUT: "600"
+      TRACECAT__ALLOWED_GIT_DOMAINS: github.com
+      TRACECAT__LOCAL_REPOSITORY_ENABLED: "false"
+      TRACECAT__LOCAL_REPOSITORY_PATH: /app/local_registry
+    depends_on: [tc-executor]
+    mem_limit: 1200m
+
+  tc-worker:
+    image: *tc-image
+    hostname: tc-worker
+    restart: unless-stopped
+    networks: [tc-core, tc-core-db, tc-temporal, soc]
+    environment:
+      LOG_LEVEL: INFO
+      TRACECAT__APP_ENV: production
+      TRACECAT__API_URL: http://tc-api:8000
+      TRACECAT__API_ROOT_PATH: /api
+      TRACECAT__DB_ENCRYPTION_KEY: ${TRACECAT__DB_ENCRYPTION_KEY}
+      TRACECAT__DB_SSLMODE: disable
+      TRACECAT__DB_URI: postgresql+psycopg://postgres:${TRACECAT__POSTGRES_PASSWORD}@tc-postgres:5432/postgres
+      TRACECAT__EXECUTOR_URL: http://tc-executor:8000
+      TRACECAT__SERVICE_KEY: ${TRACECAT__SERVICE_KEY}
+      TRACECAT__SIGNING_SECRET: ${TRACECAT__SIGNING_SECRET}
+      TEMPORAL__CLUSTER_URL: tc-temporal:7233
+      TEMPORAL__CLUSTER_QUEUE: tracecat-task-queue
+      TEMPORAL__CLUSTER_NAMESPACE: default
+      TRACECAT__LOCAL_REPOSITORY_ENABLED: "false"
+      TRACECAT__LOCAL_REPOSITORY_PATH: /app/local_registry
+      TEMPORAL__METRICS_PORT: "9000"
+      TEMPORAL__TASK_TIMEOUT: "600"
+      TRACECAT__EXECUTOR_CLIENT_TIMEOUT: "600"
+    command: ["python", "tracecat/dsl/worker.py"]
+    mem_limit: 1200m
+
+  tc-executor:
+    image: *tc-image
+    hostname: tc-executor
+    restart: unless-stopped
+    # soc: lets actions reach TheHive, Cortex and the Ollama host (10.0.2.2:11434)
+    networks: [tc-core-db, tc-temporal, soc]
+    environment:
+      LOG_LEVEL: INFO
+      TRACECAT__APP_ENV: production
+      TRACECAT__DB_ENCRYPTION_KEY: ${TRACECAT__DB_ENCRYPTION_KEY}
+      TRACECAT__DB_SSLMODE: disable
+      TRACECAT__DB_URI: postgresql+psycopg://postgres:${TRACECAT__POSTGRES_PASSWORD}@tc-postgres:5432/postgres
+      TRACECAT__SERVICE_KEY: ${TRACECAT__SERVICE_KEY}
+      TRACECAT__LOCAL_REPOSITORY_ENABLED: "false"
+      TRACECAT__LOCAL_REPOSITORY_PATH: /app/local_registry
+    command: ["python", "-m", "uvicorn", "tracecat.api.executor:app", "--host", "0.0.0.0", "--port", "8000"]
+    mem_limit: 2g
+
+  tc-ui:
+    image: ghcr.io/tracecathq/tracecat-ui:0.34.3
+    hostname: tc-ui
+    restart: unless-stopped
+    networks: [tc-core]
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8080/api
+      NEXT_PUBLIC_APP_ENV: production
+      NEXT_PUBLIC_APP_URL: http://localhost:8080
+      NEXT_PUBLIC_AUTH_TYPES: basic
+      NEXT_SERVER_API_URL: http://tc-api:8000
+      NODE_ENV: production
+    depends_on: [tc-api]
+    mem_limit: 400m
+
+  tc-postgres:
+    image: postgres:16
+    hostname: tc-postgres
+    restart: unless-stopped
+    networks: [tc-core-db]
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${TRACECAT__POSTGRES_PASSWORD:?run lab.sh first}
+    volumes:
+      - tc_core_db:/var/lib/postgresql/data
+    mem_limit: 300m
+
+  tc-temporal-postgres:
+    image: postgres:13
+    hostname: tc-temporal-postgres
+    restart: unless-stopped
+    networks: [tc-temporal-db]
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${TEMPORAL__POSTGRES_PASSWORD:?run lab.sh first}
+    volumes:
+      - tc_temporal_db:/var/lib/postgresql/data
+    mem_limit: 300m
+
+  tc-temporal:
+    image: temporalio/auto-setup:1.27.1
+    hostname: tc-temporal
+    restart: unless-stopped
+    networks: [tc-core, tc-temporal, tc-temporal-db]
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=temporal
+      - POSTGRES_PWD=${TEMPORAL__POSTGRES_PASSWORD:?run lab.sh first}
+      - POSTGRES_SEEDS=tc-temporal-postgres
+      - LOG_LEVEL=info
+      # tc-temporal is on three networks, so it has three IPs. Bind the frontend
+      # (and all services) to every interface, otherwise auto-setup binds a single
+      # interface and tc-api, reaching it over tc-core, gets "connection refused"
+      # on 7233. Broadcast address stays the container's resolved IP (hostname -i).
+      - BIND_ON_IP=0.0.0.0
+    depends_on: [tc-temporal-postgres]
+    mem_limit: 2g
+
+volumes:
+  tc_core_db:
+  tc_temporal_db:
+
+networks:
+  tc-core:
+  tc-core-db:
+    internal: true
+  tc-temporal:
+  tc-temporal-db:
+    internal: true

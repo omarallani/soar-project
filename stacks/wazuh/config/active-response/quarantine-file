@@ -29,7 +29,7 @@ fi
 
 # allow-list: only quarantine files under these roots
 case "$FILE" in
-  /srv/downloads/*|/tmp/*|/home/*) : ;;
+  /srv/downloads/*|/var/www/*|/tmp/*|/home/*) : ;;
   *) log "refused: $FILE is outside the allow-list"; exit 0 ;;
 esac
 

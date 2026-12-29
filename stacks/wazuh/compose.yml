@@ -24,6 +24,7 @@ services:
       API_PASSWORD: ${WAZUH_API_PASSWORD:?run lab.sh first}
       WAZUH_CLUSTER_KEY: ${WAZUH_CLUSTER_KEY:?run lab.sh first}
       N8N_WEBHOOK_TOKEN: ${N8N_WEBHOOK_TOKEN:?run lab.sh first}
+      TRACECAT_WEBHOOK_URL: ${TRACECAT_WEBHOOK_URL:-}
     volumes:
       - wazuh_api_configuration:/var/ossec/api/configuration
       - wazuh_etc:/var/ossec/etc
@@ -44,6 +45,7 @@ services:
       - ./stacks/wazuh/config/integrations/custom-n8n.py:/wazuh-config-mount/integrations/custom-n8n:ro
       - ./stacks/wazuh/config/init/10-soar.sh:/entrypoint-scripts/10-soar.sh:ro
       - ./stacks/wazuh/config/integrations/custom-n8n.py:/wazuh-config-mount/integrations/custom-n8n2:ro
+      - ./stacks/wazuh/config/integrations/custom-tracecat.py:/wazuh-config-mount/integrations/custom-tracecat:ro
     depends_on: [wazuh.indexer]
 
   wazuh.indexer:
