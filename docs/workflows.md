@@ -1,6 +1,6 @@
 # Workflows
 
-Each diagram exists as BPMN 2.0 (`.bpmn`, opens in [bpmn.io](https://demo.bpmn.io) or Camunda Modeler), SVG and PNG. Lanes show which tool performs a step. The diagrams group some technical steps: the exported workflows are the complete reference.
+Each diagram exists as BPMN 2.0 (`.bpmn`, opens in [bpmn.io](https://demo.bpmn.io) or Camunda Modeler), SVG and PNG. Lanes show which tool performs a step. The diagrams group some technical steps, so a screenshot of the real workflow follows each one. The exported workflows are the complete reference.
 
 ## Workflow patterns
 
@@ -24,6 +24,10 @@ The two conventional workflows use six patterns of the [Workflow Patterns initia
 
 Guessing alone (rule 100100) is only recorded as a TheHive alert. A successful login after the guessing (rule 100101) opens a case, checks the source address and proposes to block it and lock the account.
 
+The workflow in n8n:
+
+![WF1 in n8n](../evidence/screenshots/04-workflow-1.png)
+
 ## WF2 - Malicious file and persistence
 
 ![WF2](bpmn/wf2-malicious-file.png)
@@ -32,11 +36,19 @@ Guessing alone (rule 100100) is only recorded as a TheHive alert. A successful l
 
 The hash of a new file (rule 100102) is checked with both services. The cron job (rule 100103) is recorded as a related alert, and the same quarantine command removes it.
 
+The workflow in n8n:
+
+![WF2 in n8n](../evidence/screenshots/06-workflow-2.png)
+
 ## WF3 - AI triage of a web shell
 
 ![WF3](bpmn/wf3-webshell-ai.png)
 
 [BPMN](bpmn/wf3-webshell-ai.bpmn) | [Tracecat export](../stacks/tracecat/workflows/wf3-webshell-ai.yml)
+
+The workflow in Tracecat:
+
+![WF3 in Tracecat](../evidence/screenshots/05-workflow-3.png)
 
 ### What the AI adds
 
